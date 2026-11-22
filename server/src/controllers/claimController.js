@@ -124,7 +124,7 @@ const getClaimsForItem = async (req, res) => {
 const updateClaimStatus = async (req, res) => {
   try {
     const { claimId } = req.params;
-    const { status } = req.body; // 'APPROVED' or 'REJECTED'
+    const { status, meetingLocation, meetingTime, meetingNotes } = req.body; // 'APPROVED' or 'REJECTED'
 
     if (!['APPROVED', 'REJECTED'].includes(status)) {
       return errorResponse(res, 'Invalid status. Must be APPROVED or REJECTED.', 400);
@@ -148,6 +148,10 @@ const updateClaimStatus = async (req, res) => {
 
     let rawOtp = null;
     let otpHash = null;
+    const cleanMeetingLocation = meetingLocation ? meetingLocation.trim() : null;
+    const parsedMeetingTime = meetingTime ? new Date(meetingTime) : null;
+    const cleanMeetingTime = parsedMeetingTime && !isNaN(parsedMeetingTime.getTime()) ? parsedMeetingTime : null;
+    const cleanMeetingNotes = meetingNotes ? meetingNotes.trim() : null;
 
     if (status === 'APPROVED') {
       // Clear any prior security lockouts on new OTP generation
@@ -166,12 +170,33 @@ const updateClaimStatus = async (req, res) => {
         },
       });
 
-      // Notify claimant with OTP
+      // Construct rich notification message for the claimant
+      let notifMessage = `Your claim for "${claim.item.title}" was approved! Your Handover Code is: ${rawOtp}.`;
+      if (cleanMeetingLocation) {
+        notifMessage += ` Meetup Spot: ${cleanMeetingLocation}.`;
+      }
+      if (cleanMeetingTime) {
+        const timeFormatted = cleanMeetingTime.toLocaleString('en-US', {
+          weekday: 'short',
+          month: 'short',
+          day: 'numeric',
+          hour: 'numeric',
+          minute: '2-digit',
+          hour12: true,
+        });
+        notifMessage += ` Scheduled Time: ${timeFormatted}.`;
+      }
+      if (cleanMeetingNotes) {
+        notifMessage += ` Instructions: ${cleanMeetingNotes}.`;
+      }
+      notifMessage += ` Present this 6-digit code when meeting in person.`;
+
+      // Notify claimant with OTP and meeting details
       await prisma.notification.create({
         data: {
           userId: claim.claimantId,
-          title: 'Claim Approved! Handover Code Generated',
-          message: `Your claim for "${claim.item.title}" was approved! Your Handover Code is: ${rawOtp}. Present this code when meeting in person.`,
+          title: 'Claim Approved! Handover Rendezvous Scheduled',
+          message: notifMessage,
           actionLink: `/items/${claim.itemId}`,
         },
       });
@@ -182,6 +207,11 @@ const updateClaimStatus = async (req, res) => {
       data: {
         claimStatus: status,
         resolvedAt: status === 'APPROVED' ? new Date() : null,
+        ...(status === 'APPROVED' && {
+          meetingLocation: cleanMeetingLocation,
+          meetingTime: cleanMeetingTime,
+          meetingNotes: cleanMeetingNotes,
+        }),
       },
       include: {
         claimant: {
@@ -197,6 +227,79 @@ const updateClaimStatus = async (req, res) => {
   } catch (error) {
     console.error('updateClaimStatus error:', error);
     return errorResponse(res, 'Failed to update claim.', 500, error.message);
+  }
+};
+
+const updateMeetupSchedule = async (req, res) => {
+  try {
+    const { claimId } = req.params;
+    const { meetingLocation, meetingTime, meetingNotes } = req.body;
+
+    const claim = await prisma.claim.findUnique({
+      where: { id: claimId },
+      include: { item: true, claimant: true },
+    });
+
+    if (!claim) {
+      return errorResponse(res, 'Claim not found.', 404);
+    }
+
+    const isOwner = claim.item.userId === req.user.id;
+    const isClaimant = claim.claimantId === req.user.id;
+    const isStaffOrAdmin = req.user.role === 'ADMIN' || req.user.role === 'SECURITY_STAFF';
+
+    if (!isOwner && !isClaimant && !isStaffOrAdmin) {
+      return errorResponse(res, 'Unauthorized to update meetup schedule.', 403);
+    }
+
+    const cleanMeetingLocation = meetingLocation ? meetingLocation.trim() : claim.meetingLocation;
+    const parsedMeetingTime = meetingTime ? new Date(meetingTime) : null;
+    const cleanMeetingTime = parsedMeetingTime && !isNaN(parsedMeetingTime.getTime()) ? parsedMeetingTime : claim.meetingTime;
+    const cleanMeetingNotes = meetingNotes !== undefined ? (meetingNotes ? meetingNotes.trim() : null) : claim.meetingNotes;
+
+    const updated = await prisma.claim.update({
+      where: { id: claimId },
+      data: {
+        meetingLocation: cleanMeetingLocation,
+        meetingTime: cleanMeetingTime,
+        meetingNotes: cleanMeetingNotes,
+      },
+      include: {
+        claimant: {
+          select: { id: true, fullName: true, email: true },
+        },
+      },
+    });
+
+    // Notify the other party about the updated rendezvous
+    const recipientId = isOwner ? claim.claimantId : claim.item.userId;
+    const updaterName = req.user.fullName || (isOwner ? 'Finder' : 'Owner');
+
+    let timeSnippet = '';
+    if (cleanMeetingTime) {
+      timeSnippet = ` for ${cleanMeetingTime.toLocaleString('en-US', {
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true,
+      })}`;
+    }
+
+    await prisma.notification.create({
+      data: {
+        userId: recipientId,
+        title: 'Handover Rendezvous Updated',
+        message: `${updaterName} updated the handover meetup details for "${claim.item.title}". New Spot: ${cleanMeetingLocation || 'Campus Spot'}${timeSnippet}. Check notice for details.`,
+        actionLink: `/items/${claim.itemId}`,
+      },
+    });
+
+    return successResponse(res, 'Meetup rendezvous updated successfully.', updated);
+  } catch (error) {
+    console.error('updateMeetupSchedule error:', error);
+    return errorResponse(res, 'Failed to update meetup schedule.', 500, error.message);
   }
 };
 
@@ -315,5 +418,6 @@ module.exports = {
   submitClaim,
   getClaimsForItem,
   updateClaimStatus,
+  updateMeetupSchedule,
   verifyHandoverOtp,
 };

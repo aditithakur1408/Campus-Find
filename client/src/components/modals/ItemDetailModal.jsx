@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, MapPin, Calendar, Shield, Sparkles, Key, CheckCircle, Clock, AlertCircle } from 'lucide-react';
+import { X, MapPin, Calendar, Shield, Sparkles, Key, CheckCircle, Clock, AlertCircle, MessageSquare, Edit3 } from 'lucide-react';
 import api from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 
@@ -11,6 +11,11 @@ export default function ItemDetailModal({ isOpen, onClose, item, onOpenClaim, on
   const [otpMessage, setOtpMessage] = useState(null);
   const [otpError, setOtpError] = useState(null);
   const [matches, setMatches] = useState([]);
+  const [approvingClaimId, setApprovingClaimId] = useState(null);
+  const [editingClaimId, setEditingClaimId] = useState(null);
+  const [meetupLocation, setMeetupLocation] = useState('');
+  const [meetupTime, setMeetupTime] = useState('');
+  const [meetupNotes, setMeetupNotes] = useState('');
 
   useEffect(() => {
     if (item?.id && isOpen) {
@@ -44,18 +49,38 @@ export default function ItemDetailModal({ isOpen, onClose, item, onOpenClaim, on
     }
   };
 
-  const handleUpdateClaim = async (claimId, status) => {
+  const handleUpdateClaim = async (claimId, status, meetupData = {}) => {
     try {
-      const res = await api.put(`/claims/${claimId}/status`, { status });
+      const payload = { status, ...meetupData };
+      const res = await api.put(`/claims/${claimId}/status`, payload);
       if (res.data?.success) {
         if (res.data.data?.handoverOtp) {
-          setOtpMessage(`Claim Approved! Handover Code is: ${res.data.data.handoverOtp}. The claimant has also received this code.`);
+          setOtpMessage(`Claim Approved! Handover Code is: ${res.data.data.handoverOtp}. Meetup rendezvous scheduled and sent to claimant.`);
         }
+        setApprovingClaimId(null);
         fetchItemDetails(item.id);
         if (onRefresh) onRefresh();
       }
     } catch (err) {
       alert(err.response?.data?.message || 'Error updating claim.');
+    }
+  };
+
+  const handleUpdateMeetupSchedule = async (claimId) => {
+    try {
+      const res = await api.put(`/claims/${claimId}/meetup`, {
+        meetingLocation: meetupLocation.trim(),
+        meetingTime: meetupTime || null,
+        meetingNotes: meetupNotes.trim() || null,
+      });
+      if (res.data?.success) {
+        setOtpMessage('Handover rendezvous updated and notification dispatched!');
+        setEditingClaimId(null);
+        fetchItemDetails(item.id);
+        if (onRefresh) onRefresh();
+      }
+    } catch (err) {
+      alert(err.response?.data?.message || 'Error updating meetup schedule.');
     }
   };
 
@@ -238,14 +263,59 @@ export default function ItemDetailModal({ isOpen, onClose, item, onOpenClaim, on
                 </div>
 
                 {myClaim.claimStatus === 'APPROVED' && item.status !== 'RESOLVED' && (
-                  <div className="p-3.5 bg-[#b8ecd0] border-2 border-[#191712] rounded-xl shadow-[2px_2px_0_#191712] text-[#191712] space-y-1">
-                    <p className="font-hand font-bold text-2xl flex items-center gap-1.5 text-[#191712]">
-                      <CheckCircle className="w-5 h-5 text-[#2f6f46]" />
-                      Claim Approved by Finder!
-                    </p>
-                    <p className="font-neat text-base text-[#191712]">
-                      Meet in person at <strong>{item.custodyType === 'AT_SECURITY_DESK' ? 'Campus Security Desk' : 'the campus location with finder'}</strong> to complete the verification handover.
-                    </p>
+                  <div className="p-4 bg-[#ffeaa0]/90 border-2 border-[#191712] rounded-xl shadow-[3px_3px_0_#191712] text-[#191712] space-y-3">
+                    <div className="flex items-center justify-between">
+                      <p className="font-hand font-bold text-2xl flex items-center gap-1.5 text-[#191712]">
+                        <CheckCircle className="w-5 h-5 text-[#2f6f46]" />
+                        Claim Approved! Handover Rendezvous Scheduled
+                      </p>
+                      <span className="stamp-badge bg-[#b8ecd0] text-[#191712] text-xs">
+                        READY FOR HANDOVER
+                      </span>
+                    </div>
+
+                    {/* Rendezvous Location & Time Card */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-[#fbf6e6] p-3.5 rounded-xl border-2 border-[#191712]">
+                      <div className="flex items-start gap-2.5">
+                        <MapPin className="w-5 h-5 text-[#d9584d] shrink-0 mt-0.5" />
+                        <div>
+                          <p className="font-type text-xs text-[#5d5744] uppercase font-bold">Where To Meet (Location):</p>
+                          <p className="font-neat font-bold text-lg text-[#191712]">
+                            {myClaim.meetingLocation || (item.custodyType === 'AT_SECURITY_DESK' ? 'Central Campus Security Desk (Admin Block Room 101)' : 'Designated Campus Spot with Finder')}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-start gap-2.5">
+                        <Clock className="w-5 h-5 text-[#d9584d] shrink-0 mt-0.5" />
+                        <div>
+                          <p className="font-type text-xs text-[#5d5744] uppercase font-bold">When To Meet (Date & Time):</p>
+                          <p className="font-neat font-bold text-lg text-[#191712]">
+                            {myClaim.meetingTime ? new Date(myClaim.meetingTime).toLocaleString('en-US', {
+                              weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true
+                            }) : 'Coordinate via notice'}
+                          </p>
+                        </div>
+                      </div>
+
+                      {myClaim.meetingNotes && (
+                        <div className="sm:col-span-2 pt-2 border-t border-dashed border-[#191712]/30 flex items-start gap-2">
+                          <MessageSquare className="w-4 h-4 text-[#5d5744] shrink-0 mt-1" />
+                          <div>
+                            <p className="font-type text-xs text-[#5d5744] uppercase font-bold">Finder's Notes & Appearance:</p>
+                            <p className="font-neat text-base text-[#191712] italic">{myClaim.meetingNotes}</p>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Handover PIN Guidance */}
+                    <div className="p-3 bg-[#b8ecd0] border border-[#191712] rounded-xl flex items-center justify-between text-xs font-neat">
+                      <div className="flex items-center gap-2 text-[#191712]">
+                        <Key className="w-4 h-4 text-[#d9584d] shrink-0" />
+                        <span>Present your secret <strong>6-digit Handover Code</strong> (available in your <strong>Notification Inbox</strong>) to the finder when meeting in person.</span>
+                      </div>
+                    </div>
                   </div>
                 )}
 
@@ -338,20 +408,229 @@ export default function ItemDetailModal({ isOpen, onClose, item, onOpenClaim, on
                         )}
                       </div>
 
+                      {/* Handover Rendezvous Details for Approved Claims */}
+                      {claim.claimStatus === 'APPROVED' && item.status !== 'RESOLVED' && (
+                        <div className="bg-[#b8ecd0]/60 p-3.5 rounded-xl border-2 border-[#191712] space-y-2.5 mt-2">
+                          <div className="flex items-center justify-between">
+                            <span className="font-type text-xs uppercase font-bold text-[#191712] flex items-center gap-1.5">
+                              <MapPin className="w-4 h-4 text-[#d9584d]" />
+                              Scheduled Handover Meetup:
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingClaimId(editingClaimId === claim.id ? null : claim.id);
+                                setMeetupLocation(claim.meetingLocation || '');
+                                setMeetupTime(claim.meetingTime ? new Date(claim.meetingTime).toISOString().slice(0, 16) : '');
+                                setMeetupNotes(claim.meetingNotes || '');
+                              }}
+                              className="font-type text-xs text-[#d9584d] hover:underline flex items-center gap-1 cursor-pointer"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                              <span>{editingClaimId === claim.id ? 'Cancel' : 'Edit Spot / Time'}</span>
+                            </button>
+                          </div>
+
+                          {editingClaimId === claim.id ? (
+                            <div className="p-3 bg-[#fbf6e6] rounded-xl border border-[#191712] space-y-2.5 animate-in fade-in duration-150">
+                              <div>
+                                <label className="block font-type text-xs text-[#5d5744] uppercase mb-1">Meetup Spot *</label>
+                                <input
+                                  type="text"
+                                  value={meetupLocation}
+                                  onChange={(e) => setMeetupLocation(e.target.value)}
+                                  className="w-full px-2.5 py-1.5 font-neat text-base rounded-lg border border-[#191712] bg-white text-[#191712]"
+                                />
+                              </div>
+                              <div>
+                                <label className="block font-type text-xs text-[#5d5744] uppercase mb-1">Meetup Date & Time *</label>
+                                <input
+                                  type="datetime-local"
+                                  value={meetupTime}
+                                  onChange={(e) => setMeetupTime(e.target.value)}
+                                  className="w-full px-2.5 py-1.5 font-type text-sm rounded-lg border border-[#191712] bg-white text-[#191712]"
+                                />
+                              </div>
+                              <div>
+                                <label className="block font-type text-xs text-[#5d5744] uppercase mb-1">Notes / Instructions</label>
+                                <input
+                                  type="text"
+                                  value={meetupNotes}
+                                  onChange={(e) => setMeetupNotes(e.target.value)}
+                                  className="w-full px-2.5 py-1.5 font-neat text-sm rounded-lg border border-[#191712] bg-white text-[#191712]"
+                                />
+                              </div>
+                              <div className="flex gap-2 pt-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdateMeetupSchedule(claim.id)}
+                                  className="sketch-button !text-sm !py-1 !px-3"
+                                >
+                                  Save Rendezvous
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingClaimId(null)}
+                                  className="sketch-button-secondary !text-sm !py-1 !px-2.5"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 bg-[#fbf6e6] p-2.5 rounded-lg border border-[#191712] text-sm font-neat">
+                              <div>
+                                <span className="font-type text-[11px] text-[#5d5744] block">📍 SPOT:</span>
+                                <strong className="text-base text-[#191712]">{claim.meetingLocation || 'Campus Spot with Finder'}</strong>
+                              </div>
+                              <div>
+                                <span className="font-type text-[11px] text-[#5d5744] block">⏰ TIME:</span>
+                                <strong className="text-base text-[#191712]">
+                                  {claim.meetingTime ? new Date(claim.meetingTime).toLocaleString('en-US', {
+                                    weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true
+                                  }) : 'Not specified'}
+                                </strong>
+                              </div>
+                              {claim.meetingNotes && (
+                                <div className="sm:col-span-2 pt-1 border-t border-dashed border-[#191712]/20">
+                                  <span className="font-type text-[11px] text-[#5d5744] block">NOTE TO OWNER:</span>
+                                  <span className="italic text-[#191712]">{claim.meetingNotes}</span>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Approval Scheduling Form for Pending Claims */}
                       {claim.claimStatus === 'PENDING' && item.status !== 'RESOLVED' && (
-                        <div className="flex items-center gap-2 pt-1">
-                          <button
-                            onClick={() => handleUpdateClaim(claim.id, 'APPROVED')}
-                            className="sketch-button !text-base !py-1 !px-3"
-                          >
-                            Approve & Generate OTP
-                          </button>
-                          <button
-                            onClick={() => handleUpdateClaim(claim.id, 'REJECTED')}
-                            className="sketch-button-secondary !text-base !py-1 !px-3"
-                          >
-                            Reject
-                          </button>
+                        <div>
+                          {approvingClaimId === claim.id ? (
+                            <div className="mt-3 p-4 bg-[#fff9db] border-2 border-[#191712] rounded-2xl shadow-[3px_3px_0_#191712] space-y-3 animate-in fade-in duration-150">
+                              <div className="flex items-center justify-between">
+                                <h5 className="font-hand font-bold text-2xl text-[#191712] flex items-center gap-2">
+                                  <MapPin className="w-5 h-5 text-[#d9584d]" />
+                                  Schedule Handover Meetup
+                                </h5>
+                                <span className="font-type text-xs text-[#5d5744] uppercase">Step 2: Rendezvous</span>
+                              </div>
+
+                              <p className="font-neat text-sm text-[#5d5744]">
+                                Set where and when you will meet <strong>{claim.claimant?.fullName}</strong>. They will receive these exact coordinates along with their 6-digit verification code.
+                              </p>
+
+                              <div>
+                                <label className="block font-type text-xs text-[#5d5744] uppercase mb-1">
+                                  📍 Meetup Spot / Campus Location *
+                                </label>
+                                <input
+                                  type="text"
+                                  value={meetupLocation}
+                                  onChange={(e) => setMeetupLocation(e.target.value)}
+                                  placeholder="e.g. Central Library 1st Floor Foyer, or Cafeteria Booth 4"
+                                  className="w-full px-3 py-2 font-neat text-lg rounded-xl border-2 border-[#191712] bg-[#fbf6e6] text-[#191712]"
+                                />
+                                <div className="flex flex-wrap gap-1.5 mt-2">
+                                  {[
+                                    'Central Library Foyer',
+                                    'Campus Security Desk',
+                                    'Student Cafeteria',
+                                    'Science Block Lobby',
+                                  ].map((spot) => (
+                                    <button
+                                      key={spot}
+                                      type="button"
+                                      onClick={() => setMeetupLocation(spot)}
+                                      className="font-neat text-xs px-2.5 py-0.5 rounded-lg border border-[#191712] bg-[#f2ead4] hover:bg-[#ffe45e] transition-colors cursor-pointer"
+                                    >
+                                      + {spot}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+
+                              <div>
+                                <label className="block font-type text-xs text-[#5d5744] uppercase mb-1">
+                                  ⏰ Meetup Date & Time *
+                                </label>
+                                <input
+                                  type="datetime-local"
+                                  value={meetupTime}
+                                  onChange={(e) => setMeetupTime(e.target.value)}
+                                  className="w-full px-3 py-2 font-type text-base rounded-xl border-2 border-[#191712] bg-[#fbf6e6] text-[#191712]"
+                                />
+                              </div>
+
+                              <div>
+                                <label className="block font-type text-xs text-[#5d5744] uppercase mb-1">
+                                  💬 Note / Appearance / Instructions (Optional)
+                                </label>
+                                <input
+                                  type="text"
+                                  value={meetupNotes}
+                                  onChange={(e) => setMeetupNotes(e.target.value)}
+                                  placeholder="e.g. I have a red backpack and will be by the front doors. Call if needed."
+                                  className="w-full px-3 py-2 font-neat text-base rounded-xl border-2 border-[#191712] bg-[#fbf6e6] text-[#191712]"
+                                />
+                              </div>
+
+                              <div className="flex items-center gap-2 pt-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (!meetupLocation.trim()) {
+                                      alert('Please enter or select a meetup location.');
+                                      return;
+                                    }
+                                    handleUpdateClaim(claim.id, 'APPROVED', {
+                                      meetingLocation: meetupLocation.trim(),
+                                      meetingTime: meetupTime || null,
+                                      meetingNotes: meetupNotes.trim() || null,
+                                    });
+                                  }}
+                                  className="sketch-button !text-base !py-1.5 !px-4"
+                                >
+                                  Confirm Approval & Send Rendezvous Details
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setApprovingClaimId(null)}
+                                  className="sketch-button-secondary !text-base !py-1.5 !px-3"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-2 pt-1">
+                              <button
+                                onClick={() => {
+                                  setApprovingClaimId(claim.id);
+                                  const defaultSpot = item.custodyType === 'AT_SECURITY_DESK'
+                                    ? 'Central Campus Security Desk (Admin Block Room 101)'
+                                    : (item.location?.buildingName ? `${item.location.buildingName} - ${item.location.zoneFloor}` : 'Central Library Foyer');
+                                  setMeetupLocation(defaultSpot);
+                                  const now = new Date(Date.now() + 2 * 3600 * 1000);
+                                  const year = now.getFullYear();
+                                  const month = String(now.getMonth() + 1).padStart(2, '0');
+                                  const day = String(now.getDate()).padStart(2, '0');
+                                  const hours = String(now.getHours()).padStart(2, '0');
+                                  const minutes = String(now.getMinutes()).padStart(2, '0');
+                                  setMeetupTime(`${year}-${month}-${day}T${hours}:${minutes}`);
+                                  setMeetupNotes('');
+                                }}
+                                className="sketch-button !text-base !py-1 !px-3.5"
+                              >
+                                Approve & Schedule Meetup
+                              </button>
+                              <button
+                                onClick={() => handleUpdateClaim(claim.id, 'REJECTED')}
+                                className="sketch-button-secondary !text-base !py-1 !px-3"
+                              >
+                                Reject
+                              </button>
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>

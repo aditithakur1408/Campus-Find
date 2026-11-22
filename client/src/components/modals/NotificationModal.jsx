@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, Bell, Clock, RefreshCw, CheckCheck, Key, ExternalLink } from 'lucide-react';
+import { X, Bell, Clock, RefreshCw, CheckCheck, Key, ExternalLink, MapPin } from 'lucide-react';
 import api from '../../services/api';
 
 export default function NotificationModal({ isOpen, onClose, onRefreshUnread, onOpenItemById }) {
@@ -129,6 +129,14 @@ export default function NotificationModal({ isOpen, onClose, onRefreshUnread, on
               const otpMatch = item.message.match(/Handover Code is:\s*(\d{6})/i);
               const extractedOtp = otpMatch ? otpMatch[1] : null;
 
+              // Extract Meetup Spot if present
+              const spotMatch = item.message.match(/Meetup Spot:\s*([^.\n]+)/i);
+              const extractedSpot = spotMatch ? spotMatch[1].trim() : null;
+
+              // Extract Scheduled Time if present
+              const timeMatch = item.message.match(/Scheduled Time:\s*([^.\n]+)/i);
+              const extractedTime = timeMatch ? timeMatch[1].trim() : null;
+
               return (
                 <div
                   key={item.id}
@@ -156,6 +164,28 @@ export default function NotificationModal({ isOpen, onClose, onRefreshUnread, on
                   <p className="font-neat text-lg text-[#191712] leading-relaxed">
                     {item.message}
                   </p>
+
+                  {/* Scheduled Meetup Rendezvous Card */}
+                  {(extractedSpot || extractedTime) && (
+                    <div className="p-3 bg-[#b8ecd0] border-2 border-[#191712] rounded-xl space-y-1 shadow-[2px_2px_0_#191712]">
+                      <div className="font-type text-xs font-bold text-[#191712] flex items-center gap-1.5 uppercase">
+                        <MapPin className="w-3.5 h-3.5 text-[#d9584d]" />
+                        <span>Handover Meetup Rendezvous:</span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm font-neat text-[#191712]">
+                        {extractedSpot && (
+                          <div className="flex items-center gap-1.5">
+                            <span>📍 <strong>Where:</strong> {extractedSpot}</span>
+                          </div>
+                        )}
+                        {extractedTime && (
+                          <div className="flex items-center gap-1.5">
+                            <span>⏰ <strong>When:</strong> {extractedTime}</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Highlighted Handover PIN Box */}
                   {extractedOtp && (

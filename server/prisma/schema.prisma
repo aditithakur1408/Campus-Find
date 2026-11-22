@@ -130,6 +130,9 @@ model Claim {
   additionalDetails    String?     @map("additional_details") @db.Text
   proofAttachmentUrl   String?     @map("proof_attachment_url")
   claimStatus          ClaimStatus @default(PENDING) @map("claim_status")
+  meetingLocation      String?     @map("meeting_location")
+  meetingTime          DateTime?   @map("meeting_time")
+  meetingNotes         String?     @map("meeting_notes") @db.Text
   resolvedAt           DateTime?   @map("resolved_at")
   createdAt            DateTime    @default(now()) @map("created_at")
 
