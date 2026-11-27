@@ -320,7 +320,7 @@ Campus-Find/
 
 ## 📡 REST API Reference
 
-All backend endpoints are prefixed with `/api`. For complete request and response schemas, refer to [`docs/api.md`](file:///Users/akshaysisodia/Desktop/Campus-Find/docs/api.md).
+All backend endpoints are prefixed with `/api`. For complete request and response schemas, refer to [`docs/api.md`](./docs/api.md).
 
 | Module | Method | Endpoint | Description | Auth Required |
 | :--- | :--- | :--- | :--- | :--- |
@@ -379,5 +379,5 @@ All backend endpoints are prefixed with `/api`. For complete request and respons
 
 ## 📄 License & Attribution
 
-This project was developed for educational and campus community use under the [ISC License](file:///Users/akshaysisodia/Desktop/Campus-Find/server/package.json).  
+This project was developed for educational and campus community use under the [ISC License](./server/package.json).  
 © 2026 **CampusFind** — All rights reserved.
