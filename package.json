@@ -4,6 +4,8 @@
   "description": "CampusFind — College Lost & Found Management System",
   "private": true,
   "scripts": {
+    "build": "npm install --include=dev --prefix client && npm run build --prefix client && npm install --include=dev --prefix server && npm run prisma:generate --prefix server",
+    "start": "npx --prefix server prisma migrate deploy && npm run prisma:seed --prefix server && npm start --prefix server",
     "server": "npm run dev --prefix server",
     "client": "npm run dev --prefix client",
     "db:migrate": "npm run prisma:migrate --prefix server",
